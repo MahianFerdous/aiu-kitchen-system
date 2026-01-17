@@ -53,8 +53,6 @@ export default function FridgeApplyPage() {
         const response = await fetch(`/api/fridges?gender=${session.user.gender}&available=true`);
         if (response.ok) {
           const data = await response.json();
-          console.log("Fridges API response:", data);
-          console.log("First fridge groups:", data[0]?.groups);
           setFridges(data);
         }
 
@@ -138,13 +136,20 @@ export default function FridgeApplyPage() {
         }),
       });
 
+      const data = await response.json();
+
       if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.message || "Failed to apply for fridge");
+        throw new Error(data.error || "Failed to apply for fridge");
       }
 
-      toast.success("Fridge application submitted successfully!");
-      router.push("/fridge");
+      // Redirect to fridge payment page
+      if (data.redirect_to_payment) {
+        toast.success("Application created! Redirecting to payment...");
+        router.push(`/fridge/payment?member_id=${data.member_id}&amount=${data.payment_amount}&slots=${data.slots_requested}&fridge=${encodeURIComponent(data.fridge_number)}&group=${encodeURIComponent(data.group_name)}`);
+      } else {
+        toast.success("Fridge application submitted!");
+        router.push("/fridge");
+      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to apply");
     } finally {
@@ -223,14 +228,6 @@ export default function FridgeApplyPage() {
               </RadioGroup>
             </CardContent>
           </Card>
-
-          {/* Debug info */}
-          {selectedFridge && selectedFridgeData && (
-            <div className="text-xs text-gray-500 p-2 bg-gray-100 rounded">
-              Debug: Selected fridge has {selectedFridgeData.groups?.length ?? 0} groups.
-              Keys: {selectedFridgeData ? Object.keys(selectedFridgeData).join(", ") : "none"}
-            </div>
-          )}
 
           {/* Step 2: Select Group */}
           {selectedFridge && selectedFridgeData && (!selectedFridgeData.groups || selectedFridgeData.groups.length === 0) && (

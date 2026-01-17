@@ -66,27 +66,67 @@ export async function POST(
         },
       });
 
-      // If approved, activate membership
-      if (action === "APPROVED") {
-        const startDate = new Date();
-        const endDate = addDays(startDate, payment.membership.membership_duration);
+      // Check if this is a fridge payment
+      const isFridgePayment = payment.payment_reference.startsWith("FRIDGE-");
 
-        await tx.membership.update({
-          where: { membership_id: payment.membership_id },
-          data: {
-            membership_status: "ACTIVE",
-            start_date: startDate,
-            end_date: endDate,
-          },
-        });
+      if (action === "APPROVED") {
+        if (isFridgePayment) {
+          // Activate fridge member - find by student_id with INACTIVE status
+          const pendingFridgeMember = await tx.fridgeMember.findFirst({
+            where: {
+              student_id: payment.student_id,
+              member_access_status: "INACTIVE",
+            },
+          });
+
+          if (pendingFridgeMember) {
+            await tx.fridgeMember.update({
+              where: { member_id: pendingFridgeMember.member_id },
+              data: {
+                member_access_status: "ACTIVE",
+                member_join_date: new Date(),
+              },
+            });
+          }
+        } else {
+          // Regular membership payment - activate membership
+          const startDate = new Date();
+          const endDate = addDays(startDate, payment.membership.membership_duration);
+
+          await tx.membership.update({
+            where: { membership_id: payment.membership_id },
+            data: {
+              membership_status: "ACTIVE",
+              start_date: startDate,
+              end_date: endDate,
+            },
+          });
+        }
       } else {
-        // If rejected, cancel membership
-        await tx.membership.update({
-          where: { membership_id: payment.membership_id },
-          data: {
-            membership_status: "CANCELLED",
-          },
-        });
+        // If rejected
+        if (isFridgePayment) {
+          // Delete the pending fridge member
+          const pendingFridgeMember = await tx.fridgeMember.findFirst({
+            where: {
+              student_id: payment.student_id,
+              member_access_status: "INACTIVE",
+            },
+          });
+
+          if (pendingFridgeMember) {
+            await tx.fridgeMember.delete({
+              where: { member_id: pendingFridgeMember.member_id },
+            });
+          }
+        } else {
+          // Cancel membership
+          await tx.membership.update({
+            where: { membership_id: payment.membership_id },
+            data: {
+              membership_status: "CANCELLED",
+            },
+          });
+        }
       }
 
       // Create system log

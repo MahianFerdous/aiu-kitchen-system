@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import { FRIDGE_PRICING } from "@/lib/constants/pricing";
 
 export async function POST(request: NextRequest) {
   try {
@@ -19,17 +20,32 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Check if user already has an allocation
-    const existingAllocation = await prisma.fridgeMember.findFirst({
+    // Check if user already has an active allocation
+    const existingActiveAllocation = await prisma.fridgeMember.findFirst({
       where: {
         student_id: session.user.id,
         member_access_status: "ACTIVE",
       },
     });
 
-    if (existingAllocation) {
+    if (existingActiveAllocation) {
       return NextResponse.json(
-        { error: "You already have a fridge allocation" },
+        { error: "You already have an active fridge allocation" },
+        { status: 400 }
+      );
+    }
+
+    // Check if user already has a pending allocation (waiting for payment)
+    const existingPendingAllocation = await prisma.fridgeMember.findFirst({
+      where: {
+        student_id: session.user.id,
+        member_access_status: "INACTIVE",
+      },
+    });
+
+    if (existingPendingAllocation) {
+      return NextResponse.json(
+        { error: "You already have a pending fridge application. Please complete payment." },
         { status: 400 }
       );
     }
@@ -99,20 +115,32 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Create the fridge member
+    // Calculate payment amount
+    const paymentAmount = slots_requested * FRIDGE_PRICING.PER_SLOT;
+
+    // Create fridge member with INACTIVE status (pending payment)
     const fridgeMember = await prisma.fridgeMember.create({
       data: {
         student_id: session.user.id,
         group_id: group_id,
         slots_taken: slots_requested,
-        is_leader: group.fridgeMembers.length === 0, // First member is leader
-        member_access_status: "ACTIVE",
+        is_leader: group.fridgeMembers.length === 0,
+        member_access_status: "INACTIVE", // Pending until payment approved
         member_join_date: new Date(),
       },
     });
 
+    // Return data for payment page
     return NextResponse.json(
-      { message: "Successfully applied for fridge", member_id: fridgeMember.member_id },
+      {
+        message: "Fridge application created. Please complete payment.",
+        member_id: fridgeMember.member_id,
+        slots_requested,
+        payment_amount: paymentAmount,
+        fridge_number: group.fridge.fridge_number,
+        group_name: group.group_name,
+        redirect_to_payment: true,
+      },
       { status: 201 }
     );
   } catch (error) {
