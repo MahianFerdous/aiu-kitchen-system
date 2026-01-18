@@ -1,0 +1,345 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+// ==================== ENUMS ====================
+
+enum Gender {
+  MALE
+  FEMALE
+}
+
+enum StudentType {
+  FOUNDATION
+  UNDERGRADUATE
+  MASTER
+}
+
+enum StudentStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum MembershipStatus {
+  PENDING
+  ACTIVE
+  EXPIRED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ValidationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum FridgeStatus {
+  AVAILABLE
+  FULL
+  MAINTENANCE
+}
+
+enum MemberAccessStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum PaymentMethodStatus {
+  ACTIVE
+  INACTIVE
+}
+
+// ==================== MODULE 1: STUDENT & MEMBERSHIP ====================
+
+model Student {
+  student_id     String        @id @db.VarChar(20)
+  student_name   String        @db.VarChar(100)
+  student_email  String        @unique @db.VarChar(100)
+  student_phone  String?       @db.VarChar(20)
+  student_status StudentStatus @default(ACTIVE)
+  student_type   StudentType
+  gender         Gender
+  password_hash  String        @db.VarChar(255)
+  created_at     DateTime      @default(now())
+  updated_at     DateTime      @updatedAt
+
+  // Subtype relations (one of these will be populated)
+  foundation    Foundation?
+  undergraduate Undergraduate?
+  master        Master?
+
+  // Other relations
+  memberships   Membership[]
+  payments      Payment[]
+  fridgeMembers FridgeMember[]
+
+  @@map("students")
+}
+
+model Foundation {
+  student_id      String @id @db.VarChar(20)
+  program_name    String @db.VarChar(100)
+  intake_semester String @db.VarChar(20)
+
+  student Student @relation(fields: [student_id], references: [student_id], onDelete: Cascade)
+
+  @@map("foundations")
+}
+
+model Undergraduate {
+  student_id    String @id @db.VarChar(20)
+  student_year  Int
+  student_major String @db.VarChar(100)
+
+  student Student @relation(fields: [student_id], references: [student_id], onDelete: Cascade)
+
+  @@map("undergraduates")
+}
+
+model Master {
+  student_id    String @id @db.VarChar(20)
+  student_year  Int
+  student_major String @db.VarChar(100)
+
+  student Student @relation(fields: [student_id], references: [student_id], onDelete: Cascade)
+
+  @@map("masters")
+}
+
+model MembershipType {
+  membership_type_id String  @id @default(cuid())
+  type_name          String  @unique @db.VarChar(50)
+  type_duration      Int     // days
+  type_fee           Decimal @db.Decimal(10, 2)
+  description        String? @db.VarChar(255)
+
+  memberships Membership[]
+
+  @@map("membership_types")
+}
+
+model Membership {
+  membership_id       String           @id @default(cuid())
+  membership_fee      Decimal          @db.Decimal(10, 2)
+  membership_duration Int              // days
+  membership_status   MembershipStatus @default(PENDING)
+  start_date          DateTime?
+  end_date            DateTime?
+  created_at          DateTime         @default(now())
+  updated_at          DateTime         @updatedAt
+
+  // Foreign Keys
+  student_id         String @db.VarChar(20)
+  membership_type_id String
+
+  // Relations
+  student        Student        @relation(fields: [student_id], references: [student_id])
+  membershipType MembershipType @relation(fields: [membership_type_id], references: [membership_type_id])
+  payments       Payment[]
+
+  @@map("memberships")
+}
+
+// ==================== MODULE 2: PAYMENT ====================
+
+model PaymentMethod {
+  payment_method_id  String              @id @default(cuid())
+  method_name        String              @unique @db.VarChar(50)
+  method_description String?             @db.VarChar(255)
+  method_status      PaymentMethodStatus @default(ACTIVE)
+
+  payments Payment[]
+
+  @@map("payment_methods")
+}
+
+model Payment {
+  payment_id        String        @id @default(cuid())
+  payment_date      DateTime      @default(now())
+  payment_amount    Decimal       @db.Decimal(10, 2)
+  payment_status    PaymentStatus @default(PENDING)
+  payment_reference String        @unique @db.VarChar(50)
+
+  // TNG Payment Details
+  tng_account_name  String?       @db.VarChar(100)
+  tng_payment_time  String?       @db.VarChar(20) // Exact time HH:MM:SS
+
+  created_at        DateTime      @default(now())
+  updated_at        DateTime      @updatedAt
+
+  // Foreign Keys
+  student_id        String @db.VarChar(20)
+  membership_id     String
+  payment_method_id String
+
+  // Relations
+  student           Student            @relation(fields: [student_id], references: [student_id])
+  membership        Membership         @relation(fields: [membership_id], references: [membership_id])
+  paymentMethod     PaymentMethod      @relation(fields: [payment_method_id], references: [payment_method_id])
+  paymentValidation PaymentValidation?
+
+  @@map("payments")
+}
+
+model PaymentValidation {
+  validation_id      String           @id @default(cuid())
+  validation_status  ValidationStatus @default(PENDING)
+  validation_date    DateTime?
+  validation_remarks String?          @db.VarChar(500)
+
+  // Foreign Keys
+  payment_id String @unique
+  admin_id   String
+
+  // Relations
+  payment Payment @relation(fields: [payment_id], references: [payment_id])
+  admin   Admin   @relation(fields: [admin_id], references: [admin_id])
+
+  @@map("payment_validations")
+}
+
+// ==================== MODULE 3: FRIDGE ====================
+
+model Fridge {
+  fridge_id       String       @id @default(cuid())
+  fridge_number   String       @unique @db.VarChar(20)
+  fridge_capacity Int          @default(4) // 4 slots per fridge
+  fridge_status   FridgeStatus @default(AVAILABLE)
+  fridge_location String       @db.VarChar(100)
+  gender          Gender       // Male or Female MPH
+
+  fridgeGroups FridgeGroup[]
+
+  @@map("fridges")
+}
+
+model FridgeGroup {
+  group_id         String   @id @default(cuid())
+  group_number     String   @unique @db.VarChar(20)
+  group_name       String   @db.VarChar(100)
+  group_max_member Int      @default(4) // Max 4 slots
+  created_at       DateTime @default(now())
+  updated_at       DateTime @updatedAt
+
+  // Foreign Key
+  fridge_id String
+
+  // Relations
+  fridge        Fridge         @relation(fields: [fridge_id], references: [fridge_id])
+  fridgeMembers FridgeMember[]
+
+  @@map("fridge_groups")
+}
+
+model FridgeMember {
+  member_id            String             @id @default(cuid())
+  member_access_status MemberAccessStatus @default(ACTIVE)
+  member_join_date     DateTime           @default(now())
+  is_leader            Boolean            @default(false)
+  slots_taken          Int                @default(1) // 1-4 slots
+
+  // Foreign Keys
+  group_id   String
+  student_id String @db.VarChar(20)
+
+  // Relations
+  fridgeGroup FridgeGroup @relation(fields: [group_id], references: [group_id])
+  student     Student     @relation(fields: [student_id], references: [student_id])
+
+  @@unique([group_id, student_id])
+  @@map("fridge_members")
+}
+
+// ==================== MODULE 4: ADMIN ====================
+
+model Admin {
+  admin_id      String   @id @default(cuid())
+  admin_name    String   @db.VarChar(100)
+  admin_email   String   @unique @db.VarChar(100)
+  admin_role    String   @db.VarChar(50)
+  password_hash String   @db.VarChar(255)
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+
+  // Relations
+  paymentValidations PaymentValidation[]
+  systemLogs         SystemLog[]
+  reports            Report[]
+  announcements      Announcement[]
+
+  @@map("admins")
+}
+
+model SystemLog {
+  log_id        String   @id @default(cuid())
+  log_action    String   @db.VarChar(255)
+  log_timestamp DateTime @default(now())
+  log_details   String?  @db.Text
+  log_ip        String?  @db.VarChar(50)
+
+  // Foreign Key (optional - null for student-initiated actions)
+  admin_id String?
+
+  // Relations
+  admin Admin? @relation(fields: [admin_id], references: [admin_id])
+
+  @@map("system_logs")
+}
+
+model Report {
+  report_id           String   @id @default(cuid())
+  report_type         String   @db.VarChar(50)
+  report_title        String   @db.VarChar(200)
+  report_created_date DateTime @default(now())
+  report_data         String?  @db.Text // JSON data
+
+  // Foreign Key
+  admin_id String
+
+  // Relations
+  admin Admin @relation(fields: [admin_id], references: [admin_id])
+
+  @@map("reports")
+}
+
+model Announcement {
+  announcement_id    String    @id @default(cuid())
+  announcement_title String    @db.VarChar(200)
+  announcement_body  String    @db.Text
+  announcement_type  String    @db.VarChar(50) // GENERAL, MAINTENANCE, URGENT
+  target_gender      Gender?   // null = both, MALE/FEMALE = specific
+  target_fridge_id   String?   // null = all, specific fridge
+  start_date         DateTime
+  end_date           DateTime?
+  is_active          Boolean   @default(true)
+  created_at         DateTime  @default(now())
+
+  // Foreign Key
+  admin_id String
+
+  // Relations
+  admin Admin @relation(fields: [admin_id], references: [admin_id])
+
+  @@map("announcements")
+}
+
+// ==================== SYSTEM CONFIG ====================
+
+model SystemConfig {
+  config_id    String @id @default(cuid())
+  config_key   String @unique @db.VarChar(100)
+  config_value String @db.Text
+
+  @@map("system_configs")
+}
